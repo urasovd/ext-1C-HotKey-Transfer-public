@@ -1,4 +1,4 @@
-#Requires -Version 7
+﻿#Requires -Version 5.1
 # Integration test for WS_HotKeyTransfer. Run ONLY against test infobases: it creates catalog items
 # and rewrites one document's movements and one information-register record on the target.
 param(
@@ -51,13 +51,16 @@ function Invoke-Test([string] $test, [scriptblock] $body) {
     }
 }
 
-function Invoke-Check($v, $selection) {
-    , (M (G $v 'WS_ТранспортСервер') 'Проверить' @($selection, $TargetUrl, ''))
+function Invoke-Check($v, $selection, [bool] $registers = $false) {
+    , (M (G $v 'WS_ТранспортСервер') 'Проверить' @($selection, $TargetUrl, '', $registers))
 }
 
-function Invoke-Transfer($v, $selection, [string] $reason = '', $unchecked = $null, [bool] $versions = $false) {
+function Invoke-Transfer($v, $selection, [string] $reason = '', $unchecked = $null, [bool] $versions = $false,
+    [bool] $search = $false, $registers = $null, $forget = $null) {
     if ($null -eq $unchecked) { $unchecked = M $v 'NewObject' @('Массив') }
-    , (M (G $v 'WS_ТранспортСервер') 'Перенести' @($selection, $TargetUrl, '', $reason, $unchecked, $versions))
+    if ($null -eq $registers) { $registers = M $v 'NewObject' @('Массив') }
+    if ($null -eq $forget) { $forget = M $v 'NewObject' @('Массив') }
+    , (M (G $v 'WS_ТранспортСервер') 'Перенести' @($selection, $TargetUrl, '', $reason, $unchecked, $versions, $search, $registers, $forget))
 }
 
 function Get-Versions($v, $ref) {
@@ -162,6 +165,76 @@ function New-Filtered-Set($v, [string] $register, [hashtable] $key) {
     $filter = G $set 'Отбор'
     foreach ($field in $key.Keys) { [void](M (G $filter $field) 'Установить' @(, $key[$field])) }
     , $set
+}
+
+# Независимый регистр, где справочник стоит в ведущем измерении с не более чем 10 типами,
+# и объект с числом записей в заданных пределах. Ничего не зависит от конфигурации.
+function Find-ObjectRegisterSet($v, [int] $min, [int] $max) {
+    foreach ($register in @(Get-Items (G (G $v 'Метаданные') 'РегистрыСведений'))) {
+        $name = G $register 'Имя'
+        $independent = $null
+        foreach ($dimension in @(Get-Items (G $register 'Измерения'))) {
+            if (-not (G $dimension 'Ведущее')) { continue }
+            $types = M (G $dimension 'Тип') 'Типы'
+            if ((M $types 'Количество') -gt 10) { continue }
+            $dimensionName = G $dimension 'Имя'
+            try {
+                # Режим записи через COM не сравнить: у регистра, подчинённого регистратору, есть колонка «Регистратор».
+                if ($null -eq $independent) {
+                    $probe = M (M $v 'NewObject' @('Запрос', "ВЫБРАТЬ ПЕРВЫЕ 0 * ИЗ РегистрСведений.$name")) 'Выполнить'
+                    $independent = $null -eq (M (G $probe 'Колонки') 'Найти' @('Регистратор'))
+                }
+                if (-not $independent) { break }
+                $filter = G (M (G (G $v 'РегистрыСведений') $name) 'СоздатьНаборЗаписей') 'Отбор'
+                if ($null -eq (M $filter 'Найти' @($dimensionName))) { continue }
+                $query = M $v 'NewObject' @('Запрос', "ВЫБРАТЬ ПЕРВЫЕ 20 Т.$dimensionName КАК Объект, КОЛИЧЕСТВО(*) КАК Записей ИЗ РегистрСведений.$name КАК Т СГРУППИРОВАТЬ ПО Т.$dimensionName ИМЕЮЩИЕ КОЛИЧЕСТВО(*) МЕЖДУ $min И $max")
+                $rows = M (M $query 'Выполнить') 'Выбрать'
+                while (M $rows 'Следующий') {
+                    $object = G $rows 'Объект'
+                    if ($object -isnot [System.__ComObject]) { continue }
+                    $fullName = [string](M (M $object 'Метаданные') 'ПолноеИмя')
+                    if ($fullName -notmatch '^Справочник\.') { continue }
+                    if (M $object 'Пустая') { continue }
+                    return [pscustomobject]@{ Register = $name; Dimension = $dimensionName; Ref = $object; Kind = $fullName; Catalog = $fullName.Split('.')[1]; Count = (G $rows 'Записей') }
+                }
+            } catch { continue }
+        }
+    }
+    $null
+}
+
+function Get-RegisterRows($check, [string] $register, [string] $dimension) {
+    $all = Get-Rows $check
+    , @($all | Where-Object { [string](G $_ 'Register') -eq "РегистрСведений.$register" -and [string](G $_ 'Dimension') -eq $dimension })
+}
+
+function Get-TargetSetCount($found) {
+    $targetRef = Get-RefByUuid $target 'Справочники' $found.Catalog (Get-Uuid $source $found.Ref)
+    $set = M (G (G $target 'РегистрыСведений') $found.Register) 'СоздатьНаборЗаписей'
+    [void](M (G (G $set 'Отбор') $found.Dimension) 'Установить' @(, $targetRef))
+    [void](M $set 'Прочитать')
+    M $set 'Количество'
+}
+
+function Clear-TargetSet($found) {
+    $targetRef = Get-RefByUuid $target 'Справочники' $found.Catalog (Get-Uuid $source $found.Ref)
+    $set = M (G (G $target 'РегистрыСведений') $found.Register) 'СоздатьНаборЗаписей'
+    [void](M (G (G $set 'Отбор') $found.Dimension) 'Установить' @(, $targetRef))
+    S (G $set 'ОбменДанными') 'Загрузка' $true
+    [void](M $set 'Записать')
+}
+
+function Get-RememberedRegisters($v, [string] $kind) {
+    , @(Get-Items (M (G $v 'WS_ОкружениеСервер') 'ВыборРегистров' @($kind)) | ForEach-Object { [string]$_ })
+}
+
+# Изменения собираются из JSON, как их получает приёмник: структура, собранная через COM,
+# не распознаётся кодом расширения как структура.
+function Set-RememberedRegisters($v, [string] $kind, [string[]] $checked, [string[]] $unchecked) {
+    $quote = { param($items) ($items | ForEach-Object { '"' + $_ + '"' }) -join ',' }
+    $json = '[{"Object":"' + $kind + '","Checked":[' + (& $quote $checked) + '],"Unchecked":[' + (& $quote $unchecked) + ']}]'
+    $changes = M (G $v 'WS_СериализацияСервер') 'СообщениеИзJSON' @($json)
+    [void](M (G $v 'WS_ОкружениеСервер') 'ОбъединитьВыборРегистров' @(, $changes))
 }
 
 $source = Connect-Base $SourceRef
@@ -501,6 +574,116 @@ Invoke-Test 'Register record restored by key' {
     $expected = M $sourceSet 'Количество'
     $actual = M $targetSet 'Количество'
     Add-Result 'Register record restored by key' ((G $transfer 'Записано') -and $actual -eq $expected -and $actual -gt 0) "register=$($found.Register) expected=$expected actual=$actual err=$(G $transfer 'Ошибка')"
+}
+
+# --- 1.4.0: записи регистров, связанных с объектом ---
+
+$script:regSet = $null
+Invoke-Test 'Alt+P without remembered registers skips them' {
+    $script:regSet = Find-ObjectRegisterSet $source 2 500
+    if ($null -eq $regSet) { throw 'No catalog item with 2..500 records in a leading register dimension found.' }
+    $selection = New-Selection $source @($regSet.Ref)
+    $choice = "$($regSet.Register).$($regSet.Dimension)"
+    Set-RememberedRegisters $source $regSet.Kind @() @($choice)
+    # Объект должен быть на приёмнике: иначе наборы без него не запишутся.
+    $prepare = Invoke-Transfer $source $selection
+    $rows = Get-RegisterRows (Invoke-Check $source $selection) $regSet.Register $regSet.Dimension
+    Add-Result 'Alt+P without remembered registers skips them' ((G $prepare 'Записано') -and $rows.Count -eq 0) "register=$($regSet.Register).$($regSet.Dimension) count=$($regSet.Count) rows=$($rows.Count) err=$(G $prepare 'Ошибка')"
+}
+
+Invoke-Test 'Register button shows only differing sets' {
+    if ($null -eq $regSet) { throw 'no register set' }
+    Clear-TargetSet $regSet
+    $selection = New-Selection $source @($regSet.Ref)
+    $rows = Get-RegisterRows (Invoke-Check $source $selection $true) $regSet.Register $regSet.Dimension
+    $script:regKey = if ($rows.Count -gt 0) { [string](G $rows[0] 'Key') } else { '' }
+    $action = if ($rows.Count -gt 0) { G $rows[0] 'Action' } else { '' }
+    $remembered = if ($rows.Count -gt 0) { G $rows[0] 'Remembered' } else { $null }
+    Add-Result 'Register button shows only differing sets' ($rows.Count -eq 1 -and $action -eq 'create' -and $remembered -eq $false) "rows=$($rows.Count) action=$action remembered=$remembered"
+}
+
+Invoke-Test 'Checked set is written with the object' {
+    if (-not $regKey) { throw 'no register row' }
+    $selection = New-Selection $source @($regSet.Ref)
+    $transfer = Invoke-Transfer $source $selection '' $null $false $true (New-Selection $source @($regKey))
+    $actual = Get-TargetSetCount $regSet
+    Add-Result 'Checked set is written with the object' ((G $transfer 'Записано') -and $actual -eq $regSet.Count) "expected=$($regSet.Count) actual=$actual err=$(G $transfer 'Ошибка')"
+    $rows = Get-RegisterRows (Invoke-Check $source $selection $true) $regSet.Register $regSet.Dimension
+    Add-Result 'Identical set is not shown' ($rows.Count -eq 0) "rows=$($rows.Count)"
+}
+
+Invoke-Test 'Source remembers the transferred register' {
+    $choice = "$($regSet.Register).$($regSet.Dimension)"
+    $stored = Get-RememberedRegisters $source $regSet.Kind
+    Add-Result 'Source remembers the transferred register' ($stored -contains $choice) "stored=$($stored -join ',')"
+}
+
+Invoke-Test 'Remembered register is checked without the button' {
+    Clear-TargetSet $regSet
+    $rows = Get-RegisterRows (Invoke-Check $source (New-Selection $source @($regSet.Ref))) $regSet.Register $regSet.Dimension
+    $remembered = if ($rows.Count -gt 0) { G $rows[0] 'Remembered' } else { $null }
+    Add-Result 'Remembered register is checked without the button' ($rows.Count -eq 1 -and $remembered -eq $true) "rows=$($rows.Count) remembered=$remembered"
+}
+
+Invoke-Test 'Record deleted in source is deleted in target' {
+    $selection = New-Selection $source @($regSet.Ref)
+    $sourceSet = M (G (G $source 'РегистрыСведений') $regSet.Register) 'СоздатьНаборЗаписей'
+    [void](M (G (G $sourceSet 'Отбор') $regSet.Dimension) 'Установить' @(, $regSet.Ref))
+    [void](M $sourceSet 'Прочитать')
+    $saved = M $sourceSet 'Выгрузить'
+    [void](Invoke-Transfer $source $selection '' $null $false $true (New-Selection $source @($regKey)))
+    try {
+        [void](M $sourceSet 'Удалить' @(((M $sourceSet 'Количество') - 1)))
+        S (G $sourceSet 'ОбменДанными') 'Загрузка' $true
+        [void](M $sourceSet 'Записать')
+        $transfer = Invoke-Transfer $source $selection '' $null $false $true (New-Selection $source @($regKey))
+        $actual = Get-TargetSetCount $regSet
+    } finally {
+        [void](M $sourceSet 'Загрузить' @(, $saved))
+        [void](M $sourceSet 'Записать')
+    }
+    Add-Result 'Record deleted in source is deleted in target' ((G $transfer 'Записано') -and $actual -eq ($regSet.Count - 1)) "expected=$($regSet.Count - 1) actual=$actual err=$(G $transfer 'Ошибка')"
+}
+
+Invoke-Test 'Shown unchecked register is forgotten' {
+    Clear-TargetSet $regSet
+    $choice = "$($regSet.Register).$($regSet.Dimension)"
+    $selection = New-Selection $source @($regSet.Ref)
+    $transfer = Invoke-Transfer $source $selection '' $null $false $true $null (New-Selection $source @($regKey))
+    $stored = Get-RememberedRegisters $source $regSet.Kind
+    $targetCount = Get-TargetSetCount $regSet
+    Add-Result 'Shown unchecked register is forgotten' ((G $transfer 'Записано') -and $stored -notcontains $choice -and $targetCount -eq 0) "stored=$($stored -join ',') targetRecords=$targetCount err=$(G $transfer 'Ошибка')"
+}
+
+Invoke-Test 'Too many records are not read' {
+    $big = Find-ObjectRegisterSet $source 501 100000000
+    if ($null -eq $big) {
+        Add-Result 'Too many records are not read' $true 'no object with more than 500 records: skipped'
+        return
+    }
+    $rows = Get-RegisterRows (Invoke-Check $source (New-Selection $source @($big.Ref)) $true) $big.Register $big.Dimension
+    $action = if ($rows.Count -gt 0) { G $rows[0] 'Action' } else { '' }
+    Add-Result 'Too many records are not read' ($rows.Count -eq 1 -and $action -eq 'toomany') "register=$($big.Register) count=$($big.Count) action=$action"
+}
+
+# Источник отправляет RememberRegisters только рабочей базе, а тестовые базы — копии.
+# Поэтому приём поля проверяется подписанным запросом напрямую.
+Invoke-Test 'Target keeps RememberRegisters' {
+    $kind = 'Справочник.HKT_Test'
+    $choice = 'HKT_Register.HKT_Dimension'
+    $serialization = G $target 'WS_СериализацияСервер'
+    $targetUser = M (G $target 'ПользователиИнформационнойБазы') 'НайтиПоИмени' @($User)
+    $hash = [string](G $targetUser 'СохраняемоеЗначениеПароля')
+    $targetId = [string](M (G $target 'WS_ОкружениеСервер') 'ПолучитьИдентификатор')
+    $time = [string](M $target 'XMLСтрока' @(, (M $target 'ТекущаяДатаСеанса')))
+    $body = @{ Items = @(); AllowedMissing = @(); RememberRegisters = @(@{ Object = $kind; Checked = @($choice); Unchecked = @() }) } | ConvertTo-Json -Compress -Depth 5
+    $signature = [string](M $serialization 'ПодписьЗапроса' @($hash, 'apply', $User, $targetId, $time, $body))
+    $request = @{ ProtocolVersion = 3; User = $User; Source = 'hkt-test'; Target = $targetId; Time = $time; Reason = 'HKT'; Signature = $signature; Body = $body } | ConvertTo-Json -Compress
+    $answer = M $serialization 'СообщениеИзJSON' @([string](M (G $target 'WS_ПриёмникСервер') 'ПрименитьПакет' @($request)))
+    $stored = Get-RememberedRegisters $target $kind
+    Set-RememberedRegisters $target $kind @() @($choice)
+    $cleared = Get-RememberedRegisters $target $kind
+    Add-Result 'Target keeps RememberRegisters' ((G $answer 'Ok') -and $stored -contains $choice -and $cleared.Count -eq 0) "ok=$(G $answer 'Ok') code=$(G $answer 'Code') stored=$($stored -join ',')"
 }
 
 Invoke-Test 'Same base is blocked' {

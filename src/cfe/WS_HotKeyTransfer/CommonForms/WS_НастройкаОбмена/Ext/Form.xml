@@ -22,6 +22,11 @@
 				<CommandName>Form.Command.Проверить</CommandName>
 				<ExtendedTooltip name="ПроверитьРасширеннаяПодсказка" id="4"/>
 			</Button>
+			<Button name="ЗаписиРегистров" id="88">
+				<Type>CommandBarButton</Type>
+				<CommandName>Form.Command.ЗаписиРегистров</CommandName>
+				<ExtendedTooltip name="ЗаписиРегистровРасширеннаяПодсказка" id="89"/>
+			</Button>
 			<Button name="ОткрытьОбъект" id="5">
 				<Type>CommandBarButton</Type>
 				<CommandName>Form.Command.ОткрытьОбъект</CommandName>
@@ -492,7 +497,75 @@
 						<v8:Type>xs:boolean</v8:Type>
 					</Type>
 				</Column>
+				<Column name="ИмяРегистра" id="90">
+					<Type>
+						<v8:Type>xs:string</v8:Type>
+						<v8:StringQualifiers>
+							<v8:Length>0</v8:Length>
+							<v8:AllowedLength>Variable</v8:AllowedLength>
+						</v8:StringQualifiers>
+					</Type>
+				</Column>
+				<Column name="Измерение" id="91">
+					<Type>
+						<v8:Type>xs:string</v8:Type>
+						<v8:StringQualifiers>
+							<v8:Length>0</v8:Length>
+							<v8:AllowedLength>Variable</v8:AllowedLength>
+						</v8:StringQualifiers>
+					</Type>
+				</Column>
+				<Column name="Владелец" id="92">
+					<Type>
+						<v8:Type>xs:string</v8:Type>
+						<v8:StringQualifiers>
+							<v8:Length>0</v8:Length>
+							<v8:AllowedLength>Variable</v8:AllowedLength>
+						</v8:StringQualifiers>
+					</Type>
+				</Column>
+				<Column name="Свёрнут" id="93">
+					<Type>
+						<v8:Type>xs:boolean</v8:Type>
+					</Type>
+				</Column>
+				<Column name="Записей" id="94">
+					<Type>
+						<v8:Type>xs:decimal</v8:Type>
+						<v8:NumberQualifiers>
+							<v8:Digits>10</v8:Digits>
+							<v8:FractionDigits>0</v8:FractionDigits>
+							<v8:AllowedSign>Any</v8:AllowedSign>
+						</v8:NumberQualifiers>
+					</Type>
+				</Column>
 			</Columns>
+		</Attribute>
+		<Attribute name="ИскатьРегистры" id="95">
+			<Title>
+				<v8:item>
+					<v8:lang>ru</v8:lang>
+					<v8:content>Искать регистры</v8:content>
+				</v8:item>
+			</Title>
+			<Type>
+				<v8:Type>xs:boolean</v8:Type>
+			</Type>
+		</Attribute>
+		<Attribute name="Раскрытые" id="96">
+			<Title>
+				<v8:item>
+					<v8:lang>ru</v8:lang>
+					<v8:content>Раскрытые</v8:content>
+				</v8:item>
+			</Title>
+			<Type>
+				<v8:Type>xs:string</v8:Type>
+				<v8:StringQualifiers>
+					<v8:Length>0</v8:Length>
+					<v8:AllowedLength>Variable</v8:AllowedLength>
+				</v8:StringQualifiers>
+			</Type>
 		</Attribute>
 	</Attributes>
 	<Parameters>
@@ -531,6 +604,21 @@
 			</Title>
 			<Action>ПроверитьОбработка</Action>
 			<Shortcut>F5</Shortcut>
+		</Command>
+		<Command name="ЗаписиРегистров" id="97">
+			<Title>
+				<v8:item>
+					<v8:lang>ru</v8:lang>
+					<v8:content>Записи регистров</v8:content>
+				</v8:item>
+			</Title>
+			<ToolTip>
+				<v8:item>
+					<v8:lang>ru</v8:lang>
+					<v8:content>Найти записи регистров сведений выбранных объектов, которые отличаются от приёмника</v8:content>
+				</v8:item>
+			</ToolTip>
+			<Action>ЗаписиРегистровОбработка</Action>
 		</Command>
 		<Command name="ОткрытьОбъект" id="85">
 			<Title>
