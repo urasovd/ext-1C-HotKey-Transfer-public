@@ -27,6 +27,11 @@
 				<CommandName>Form.Command.ЗаписиРегистров</CommandName>
 				<ExtendedTooltip name="ЗаписиРегистровРасширеннаяПодсказка" id="89"/>
 			</Button>
+			<Button name="Сравнить" id="117">
+				<Type>CommandBarButton</Type>
+				<CommandName>Form.Command.Сравнить</CommandName>
+				<ExtendedTooltip name="СравнитьРасширеннаяПодсказка" id="118"/>
+			</Button>
 			<Button name="НайтиСвязанные" id="110">
 				<Type>CommandBarButton</Type>
 				<CommandName>Form.Command.НайтиСвязанные</CommandName>
@@ -127,6 +132,11 @@
 			<Height>8</Height>
 			<ContextMenu name="ТаблицаСтрокКонтекстноеМеню" id="25">
 				<ChildItems>
+					<Button name="ТаблицаСтрокСравнить" id="119">
+						<Type>CommandBarButton</Type>
+						<CommandName>Form.Command.Сравнить</CommandName>
+						<ExtendedTooltip name="ТаблицаСтрокСравнитьРасширеннаяПодсказка" id="120"/>
+					</Button>
 					<Button name="ТаблицаСтрокНайтиСвязанные" id="112">
 						<Type>CommandBarButton</Type>
 						<CommandName>Form.Command.НайтиСвязанные</CommandName>
@@ -728,6 +738,21 @@
 				</v8:item>
 			</ToolTip>
 			<Action>ЗаписиРегистровОбработка</Action>
+		</Command>
+		<Command name="Сравнить" id="121">
+			<Title>
+				<v8:item>
+					<v8:lang>ru</v8:lang>
+					<v8:content>Сравнить</v8:content>
+				</v8:item>
+			</Title>
+			<ToolTip>
+				<v8:item>
+					<v8:lang>ru</v8:lang>
+					<v8:content>Показать, чем объект отличается от приёмника: реквизиты, табличные части и движения</v8:content>
+				</v8:item>
+			</ToolTip>
+			<Action>СравнитьОбработка</Action>
 		</Command>
 		<Command name="НайтиСвязанные" id="116">
 			<Title>

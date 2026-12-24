@@ -62,7 +62,7 @@
 				<xr:Item xsi:type="xr:MDObjectRef">Role.WS_ОсновнаяРоль</xr:Item>
 			</DefaultRoles>
 			<Vendor>urasovd</Vendor>
-			<Version>1.7.0</Version>
+			<Version>1.8.0</Version>
 			<DefaultLanguage>Language.Русский</DefaultLanguage>
 			<BriefInformation>
 				<v8:item>
@@ -97,6 +97,7 @@
 			<CommonModule>WS_РегистрыОбъектаПовтИсп</CommonModule>
 			<CommonModule>WS_ОбновлениеСервер</CommonModule>
 			<CommonModule>WS_СвязанныеОбъектыСервер</CommonModule>
+			<CommonModule>WS_СравнениеСервер</CommonModule>
 			<WebService>ast_WSObmen</WebService>
 			<CommonCommand>ast_ПеренестиОбъект</CommonCommand>
 			<CommonForm>WS_НастройкаОбмена</CommonForm>
@@ -104,6 +105,7 @@
 			<CommonForm>WS_ЗаписиРегистра</CommonForm>
 			<CommonForm>WS_Обновление</CommonForm>
 			<CommonForm>WS_СвязанныеОбъекты</CommonForm>
+			<CommonForm>WS_Сравнение</CommonForm>
 		</ChildObjects>
 	</Configuration>
 </MetaDataObject>

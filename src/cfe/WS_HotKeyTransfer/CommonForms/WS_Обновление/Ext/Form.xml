@@ -17,6 +17,11 @@
 				<DefaultButton>true</DefaultButton>
 				<ExtendedTooltip name="УстановитьРасширеннаяПодсказка" id="2"/>
 			</Button>
+			<Button name="Перезапустить" id="29">
+				<Type>CommandBarButton</Type>
+				<CommandName>Form.Command.Перезапустить</CommandName>
+				<ExtendedTooltip name="ПерезапуститьРасширеннаяПодсказка" id="30"/>
+			</Button>
 			<Button name="Инфостарт" id="3">
 				<Type>CommandBarButton</Type>
 				<CommandName>Form.Command.Инфостарт</CommandName>
@@ -199,6 +204,15 @@
 				</v8:item>
 			</Title>
 			<Action>УстановитьОбработка</Action>
+		</Command>
+		<Command name="Перезапустить" id="31">
+			<Title>
+				<v8:item>
+					<v8:lang>ru</v8:lang>
+					<v8:content>Перезапустить 1С</v8:content>
+				</v8:item>
+			</Title>
+			<Action>ПерезапуститьОбработка</Action>
 		</Command>
 		<Command name="Инфостарт" id="27">
 			<Title>

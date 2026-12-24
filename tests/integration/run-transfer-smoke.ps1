@@ -501,6 +501,24 @@ Invoke-Test 'Changed fields are named' {
     Add-Result 'Changed fields are named' ((G $rows[0] 'Action') -eq 'update' -and $changes -eq 'Наименование') "changes=$changes"
 }
 
+Invoke-Test 'Comparison shows both values' {
+    $object = M $linked.Child 'ПолучитьОбъект'
+    $before = [string](G $object 'Наименование')
+    S (G $object 'ОбменДанными') 'Загрузка' $true
+    $name = "HKT_COMPARE_" + (Get-Date -Format 'HHmmss')
+    S $object 'Наименование' $name
+    [void](M $object 'Записать')
+    $targetRef = Get-RefByUuid $target 'Справочники' $linked.Catalog (Get-Uuid $source $linked.Child)
+    $there = [string](G (M $targetRef 'ПолучитьОбъект') 'Наименование')
+    $result = M (G $source 'WS_ТранспортСервер') 'Сравнить' @($linked.Child, $TargetUrl)
+    $different = @(Get-Items (G $result 'Реквизиты') | Where-Object { G $_ 'Отличается' })
+    $after = [string](G (M $targetRef 'ПолучитьОбъект') 'Наименование')
+    S $object 'Наименование' $before
+    [void](M $object 'Записать')
+    Add-Result 'Comparison shows both values' ($different.Count -eq 1 -and (G $different[0] 'Здесь') -eq $name -and
+        (G $different[0] 'Там') -eq $there -and $after -eq $there) "differ=$(($different | ForEach-Object { [string](G $_ 'Поле') }) -join ',') err=$(G $result 'Ошибка')"
+}
+
 Invoke-Test 'Versions with author and reason are optional' {
     $metadata = G $target 'Метаданные'
     if ($null -eq (M (G $metadata 'ОбщиеМодули') 'Найти' @('ВерсионированиеОбъектов')) -or -not (M $target 'ПолучитьФункциональнуюОпцию' @('ИспользоватьВерсионированиеОбъектов'))) {
