@@ -7,7 +7,10 @@ param(
     [Parameter(Mandatory = $true)] [string] $TargetRef,
     [Parameter(Mandatory = $true)] [string] $TargetUrl,
     [Parameter(Mandatory = $true)] [string] $User,
-    [Parameter(Mandatory = $true)] [string] $PasswordFile
+    [Parameter(Mandatory = $true)] [string] $PasswordFile,
+    # Часть setup меняет служебный вход и список адресов, поэтому идёт первой и отдельно.
+    # Остальные части после неё можно запускать одновременно.
+    [ValidateSet('all', 'setup', 'objects', 'registers', 'security')] [string] $Part = 'all'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -44,23 +47,27 @@ function Add-Result([string] $test, [bool] $passed, [string] $detail = '') {
     $results.Add([pscustomobject]@{ Test = $test; Passed = $passed; Detail = ($detail.Replace($password, '***')) })
 }
 
+$section = 'setup'
 function Invoke-Test([string] $test, [scriptblock] $body) {
+    if ($Part -ne 'all' -and $Part -ne $script:section) { return }
     try { & $body } catch {
         $message = if ($_.Exception.InnerException) { $_.Exception.InnerException.Message } else { $_.Exception.Message }
         Add-Result $test $false "$message @ $(($_.ScriptStackTrace -split "`n")[0..1] -join ' < ')"
     }
 }
 
-function Invoke-Check($v, $selection, [bool] $registers = $false) {
-    , (M (G $v 'WS_ТранспортСервер') 'Проверить' @($selection, $TargetUrl, '', $registers))
+function Invoke-Check($v, $selection, [bool] $registers = $false, $rowChoice = $null) {
+    if ($null -eq $rowChoice) { $rowChoice = M $v 'NewObject' @('Соответствие') }
+    , (M (G $v 'WS_ТранспортСервер') 'Проверить' @($selection, $TargetUrl, '', $registers, $rowChoice))
 }
 
 function Invoke-Transfer($v, $selection, [string] $reason = '', $unchecked = $null, [bool] $versions = $false,
-    [bool] $search = $false, $registers = $null, $forget = $null) {
+    [bool] $search = $false, $registers = $null, $forget = $null, $rowChoice = $null) {
     if ($null -eq $unchecked) { $unchecked = M $v 'NewObject' @('Массив') }
     if ($null -eq $registers) { $registers = M $v 'NewObject' @('Массив') }
     if ($null -eq $forget) { $forget = M $v 'NewObject' @('Массив') }
-    , (M (G $v 'WS_ТранспортСервер') 'Перенести' @($selection, $TargetUrl, '', $reason, $unchecked, $versions, $search, $registers, $forget))
+    if ($null -eq $rowChoice) { $rowChoice = M $v 'NewObject' @('Соответствие') }
+    , (M (G $v 'WS_ТранспортСервер') 'Перенести' @($selection, $TargetUrl, '', $reason, $unchecked, $versions, $search, $registers, $forget, $rowChoice))
 }
 
 function Get-Versions($v, $ref) {
@@ -167,12 +174,28 @@ function New-Filtered-Set($v, [string] $register, [hashtable] $key) {
     , $set
 }
 
+function Get-PrimitiveField($v, $register) {
+    foreach ($typeName in 'Число', 'Булево') {
+        $type = (M (M (M $v 'NewObject' @('ОписаниеТипов', $typeName)) 'Типы') 'Получить' @(0))
+        foreach ($collection in 'Ресурсы', 'Реквизиты') {
+            foreach ($field in @(Get-Items (G $register $collection))) {
+                $types = G $field 'Тип'
+                if ((M (M $types 'Типы') 'Количество') -eq 1 -and (M $types 'СодержитТип' @(, $type))) { return [string](G $field 'Имя') }
+            }
+        }
+    }
+    ''
+}
+
 # Независимый регистр, где справочник стоит в ведущем измерении с не более чем 10 типами,
 # и объект с числом записей в заданных пределах. Ничего не зависит от конфигурации.
-function Find-ObjectRegisterSet($v, [int] $min, [int] $max) {
+# $withPrimitive — нужен ресурс или реквизит типа Число или Булево, который можно изменить в тесте.
+function Find-ObjectRegisterSet($v, [int] $min, [int] $max, [bool] $withPrimitive = $false) {
     foreach ($register in @(Get-Items (G (G $v 'Метаданные') 'РегистрыСведений'))) {
         $name = G $register 'Имя'
         $independent = $null
+        $field = if ($withPrimitive) { Get-PrimitiveField $v $register } else { '' }
+        if ($withPrimitive -and -not $field) { continue }
         foreach ($dimension in @(Get-Items (G $register 'Измерения'))) {
             if (-not (G $dimension 'Ведущее')) { continue }
             $types = M (G $dimension 'Тип') 'Типы'
@@ -195,7 +218,7 @@ function Find-ObjectRegisterSet($v, [int] $min, [int] $max) {
                     $fullName = [string](M (M $object 'Метаданные') 'ПолноеИмя')
                     if ($fullName -notmatch '^Справочник\.') { continue }
                     if (M $object 'Пустая') { continue }
-                    return [pscustomobject]@{ Register = $name; Dimension = $dimensionName; Ref = $object; Kind = $fullName; Catalog = $fullName.Split('.')[1]; Count = (G $rows 'Записей') }
+                    return [pscustomobject]@{ Register = $name; Dimension = $dimensionName; Ref = $object; Kind = $fullName; Catalog = $fullName.Split('.')[1]; Count = (G $rows 'Записей'); Field = $field }
                 }
             } catch { continue }
         }
@@ -346,6 +369,7 @@ Invoke-Test 'Address list is bound to the base' {
     Add-Result 'Address list is bound to the base' ($sourceKey -ne $targetKey -and $sourceKey -match ([regex]::Escape($SourceRef) + '$')) "source=$sourceKey target=$targetKey"
 }
 
+$section = 'objects'
 Invoke-Test 'Full list is shown before transfer' {
     $script:linked = New-LinkedCatalogItems $source
     $selection = New-Selection $source @($linked.Child)
@@ -428,7 +452,9 @@ Invoke-Test 'Identical object is unchanged' {
     Add-Result 'Identical object is unchanged' ($rows.Count -eq 1 -and $action -eq 'unchanged') "rows=$($rows.Count) action=$action changes=$(G $rows[0] 'Changes')"
 }
 
+$section = 'setup'
 Invoke-Test 'Address list follows check and transfer' {
+    if ($null -eq $linked) { $script:linked = New-LinkedCatalogItems $source }
     $transport = G $source 'WS_ТранспортСервер'
     $storage = G $source 'ХранилищеОбщихНастроек'
     $key = [string](M $transport 'КлючАдресов')
@@ -452,6 +478,7 @@ Invoke-Test 'Address list follows check and transfer' {
     Add-Result 'Address list follows check and transfer' $ok "check=$afterCheck failure=$afterFailure transfer=$afterTransfer"
 }
 
+$section = 'objects'
 Invoke-Test 'Changed fields are named' {
     $object = M $linked.Child 'ПолучитьОбъект'
     S (G $object 'ОбменДанными') 'Загрузка' $true
@@ -579,6 +606,7 @@ Invoke-Test 'Register record restored by key' {
 # --- 1.4.0: записи регистров, связанных с объектом ---
 
 $script:regSet = $null
+$section = 'registers'
 Invoke-Test 'Alt+P without remembered registers skips them' {
     $script:regSet = Find-ObjectRegisterSet $source 2 500
     if ($null -eq $regSet) { throw 'No catalog item with 2..500 records in a leading register dimension found.' }
@@ -625,26 +653,6 @@ Invoke-Test 'Remembered register is checked without the button' {
     Add-Result 'Remembered register is checked without the button' ($rows.Count -eq 1 -and $remembered -eq $true) "rows=$($rows.Count) remembered=$remembered"
 }
 
-Invoke-Test 'Record deleted in source is deleted in target' {
-    $selection = New-Selection $source @($regSet.Ref)
-    $sourceSet = M (G (G $source 'РегистрыСведений') $regSet.Register) 'СоздатьНаборЗаписей'
-    [void](M (G (G $sourceSet 'Отбор') $regSet.Dimension) 'Установить' @(, $regSet.Ref))
-    [void](M $sourceSet 'Прочитать')
-    $saved = M $sourceSet 'Выгрузить'
-    [void](Invoke-Transfer $source $selection '' $null $false $true (New-Selection $source @($regKey)))
-    try {
-        [void](M $sourceSet 'Удалить' @(((M $sourceSet 'Количество') - 1)))
-        S (G $sourceSet 'ОбменДанными') 'Загрузка' $true
-        [void](M $sourceSet 'Записать')
-        $transfer = Invoke-Transfer $source $selection '' $null $false $true (New-Selection $source @($regKey))
-        $actual = Get-TargetSetCount $regSet
-    } finally {
-        [void](M $sourceSet 'Загрузить' @(, $saved))
-        [void](M $sourceSet 'Записать')
-    }
-    Add-Result 'Record deleted in source is deleted in target' ((G $transfer 'Записано') -and $actual -eq ($regSet.Count - 1)) "expected=$($regSet.Count - 1) actual=$actual err=$(G $transfer 'Ошибка')"
-}
-
 Invoke-Test 'Shown unchecked register is forgotten' {
     Clear-TargetSet $regSet
     $choice = "$($regSet.Register).$($regSet.Dimension)"
@@ -661,9 +669,195 @@ Invoke-Test 'Too many records are not read' {
         Add-Result 'Too many records are not read' $true 'no object with more than 500 records: skipped'
         return
     }
-    $rows = Get-RegisterRows (Invoke-Check $source (New-Selection $source @($big.Ref)) $true) $big.Register $big.Dimension
+    $check = Invoke-Check $source (New-Selection $source @($big.Ref)) $true
+    $rows = Get-RegisterRows $check $big.Register $big.Dimension
     $action = if ($rows.Count -gt 0) { G $rows[0] 'Action' } else { '' }
-    Add-Result 'Too many records are not read' ($rows.Count -eq 1 -and $action -eq 'toomany') "register=$($big.Register) count=$($big.Count) action=$action"
+    Add-Result 'Too many records are not read' ($rows.Count -eq 1 -and $action -eq 'toomany') "register=$($big.Register) count=$($big.Count) action=$action err=$(G $check 'Ошибка')"
+}
+
+# --- 1.5.0: отличия и выбор по отдельным записям ---
+
+function Get-ObjectSet($v, $found, $ref) {
+    $set = M (G (G $v 'РегистрыСведений') $found.Register) 'СоздатьНаборЗаписей'
+    [void](M (G (G $set 'Отбор') $found.Dimension) 'Установить' @(, $ref))
+    [void](M $set 'Прочитать')
+    S (G $set 'ОбменДанными') 'Загрузка' $true
+    , $set
+}
+
+function New-RowChoice([string] $key, [string[]] $ids) {
+    $choice = M $source 'NewObject' @('Соответствие')
+    [void](M $choice 'Вставить' @($key, (New-Selection $source $ids)))
+    , $choice
+}
+
+function Get-RowDiffs($row) {
+    @(Get-Items (G $row 'RowDiffs') | ForEach-Object { [pscustomobject]@{ Id = [string](G $_ 'Id'); Status = [string](G $_ 'Status'); Changes = [string](G $_ 'Changes'); Text = [string](G $_ 'Presentation') } })
+}
+
+$script:rowSet = $null
+Invoke-Test 'Row differences are listed' {
+    $script:rowSet = Find-ObjectRegisterSet $source 3 500 $true
+    if ($null -eq $rowSet) { throw 'No catalog item with 3..500 records and a number or boolean field found.' }
+    $script:rowSelection = New-Selection $source @($rowSet.Ref)
+    $script:rowTargetRef = Get-RefByUuid $target 'Справочники' $rowSet.Catalog (Get-Uuid $source $rowSet.Ref)
+    # Сначала приёмник делается равным источнику, затем вносятся три отличия.
+    $equal = Invoke-Transfer $source $rowSelection
+    Clear-TargetSet $rowSet
+    $rows = Get-RegisterRows (Invoke-Check $source $rowSelection $true) $rowSet.Register $rowSet.Dimension
+    $script:rowKey = [string](G $rows[0] 'Key')
+    [void](Invoke-Transfer $source $rowSelection '' $null $false $true (New-Selection $source @($rowKey)))
+    $copied = Get-TargetSetCount $rowSet
+
+    $targetSet = Get-ObjectSet $target $rowSet $rowTargetRef
+    $record = M $targetSet 'Получить' @(1)
+    $old = G $record $rowSet.Field
+    if ($old -is [bool]) { S $record $rowSet.Field (-not $old) } else { S $record $rowSet.Field $(if ($old -eq 1) { 2 } else { 1 }) }
+    [void](M $targetSet 'Удалить' @(0))
+    [void](M $targetSet 'Записать')
+    $sourceSet = Get-ObjectSet $source $rowSet $rowSet.Ref
+    $script:rowSaved = M $sourceSet 'Выгрузить'
+    [void](M $sourceSet 'Удалить' @(2))
+    [void](M $sourceSet 'Записать')
+
+    $row = (Get-RegisterRows (Invoke-Check $source $rowSelection $true) $rowSet.Register $rowSet.Dimension)[0]
+    $script:diffs = @(Get-RowDiffs $row)
+    $statuses = ($diffs | ForEach-Object Status) -join ','
+    $selected = @(Get-Items (G $row 'RowsSelected'))
+    $deleteId = ($diffs | Where-Object Status -eq 'delete').Id
+    $arrow = ($diffs | Where-Object Status -eq 'change').Changes
+    $ok = $copied -eq $rowSet.Count -and $statuses -eq 'change,add,delete' -and $selected.Count -eq 2 -and $selected -notcontains $deleteId -and
+        $arrow -match ' → ' -and (G $row 'RowsSelectable') -and (G $row 'RowsDeleted') -eq 0
+    Add-Result 'Row differences are listed' $ok "register=$($rowSet.Register).$($rowSet.Dimension) copied=$copied/$($rowSet.Count) statuses=$statuses selected=$($selected.Count) text='$(G $row 'RowsText')' change='$arrow' err=$(G $equal 'Ошибка')"
+}
+
+Invoke-Test 'Only the chosen record is written' {
+    $add = ($diffs | Where-Object Status -eq 'add').Id
+    $transfer = Invoke-Transfer $source $rowSelection '' $null $false $true (New-Selection $source @($rowKey)) $null (New-RowChoice $rowKey @($add))
+    $row = (Get-RegisterRows (Invoke-Check $source $rowSelection $true) $rowSet.Register $rowSet.Dimension)[0]
+    $left = (Get-RowDiffs $row | ForEach-Object Status) -join ','
+    $actual = Get-TargetSetCount $rowSet
+    Add-Result 'Only the chosen record is written' ((G $transfer 'Записано') -and $left -eq 'change,delete' -and $actual -eq $rowSet.Count) "left=$left target=$actual err=$(G $transfer 'Ошибка')"
+}
+
+Invoke-Test 'Target-only record is kept by default' {
+    $transfer = Invoke-Transfer $source $rowSelection '' $null $false $true (New-Selection $source @($rowKey))
+    $row = (Get-RegisterRows (Invoke-Check $source $rowSelection $true) $rowSet.Register $rowSet.Dimension)[0]
+    $left = (Get-RowDiffs $row | ForEach-Object Status) -join ','
+    $actual = Get-TargetSetCount $rowSet
+    Add-Result 'Target-only record is kept by default' ((G $transfer 'Записано') -and $left -eq 'delete' -and $actual -eq $rowSet.Count) "left=$left target=$actual text='$(G $row 'RowsText')' err=$(G $transfer 'Ошибка')"
+    $serialization = G $source 'WS_СериализацияСервер'
+    $ownerKey = [string](M $serialization 'КлючСсылки' @(, (M $serialization 'ОписаниеСсылки' @(, $rowSet.Ref))))
+    # Сам объект снят галочкой: набор без отмеченных записей не отправляется сам по себе.
+    $none = Invoke-Transfer $source $rowSelection '' (New-Selection $source @($ownerKey)) $false $true (New-Selection $source @($rowKey))
+    Add-Result 'Set without chosen records is not sent' (-not (G $none 'Записано') -and (G $none 'КодОшибки') -eq 'WS_NOTHING_SELECTED') "code=$(G $none 'КодОшибки')"
+}
+
+Invoke-Test 'Target-only record is deleted when chosen' {
+    $delete = ($diffs | Where-Object Status -eq 'delete').Id
+    $choice = New-RowChoice $rowKey @($delete)
+    $row = (Get-RegisterRows (Invoke-Check $source $rowSelection $true $choice) $rowSet.Register $rowSet.Dimension)[0]
+    $deleted = G $row 'RowsDeleted'
+    $transfer = Invoke-Transfer $source $rowSelection '' $null $false $true (New-Selection $source @($rowKey)) $null $choice
+    $rows = Get-RegisterRows (Invoke-Check $source $rowSelection $true) $rowSet.Register $rowSet.Dimension
+    $actual = Get-TargetSetCount $rowSet
+    Add-Result 'Target-only record is deleted when chosen' ((G $transfer 'Записано') -and $deleted -eq 1 -and $rows.Count -eq 0 -and $actual -eq ($rowSet.Count - 1)) "announced=$deleted target=$actual rows=$($rows.Count) err=$(G $transfer 'Ошибка')"
+}
+
+if ($null -ne $rowSaved) {
+    $restore = Get-ObjectSet $source $rowSet $rowSet.Ref
+    [void](M $restore 'Загрузить' @(, $rowSaved))
+    [void](M $restore 'Записать')
+    [void](Invoke-Transfer $source $rowSelection '' $null $false $true (New-Selection $source @($rowKey)))
+    $rows = Get-RegisterRows (Invoke-Check $source $rowSelection $true) $rowSet.Register $rowSet.Dimension
+    Add-Result 'Bases are equal after restore' ($rows.Count -eq 0 -and (Get-TargetSetCount $rowSet) -eq $rowSet.Count) "rows=$($rows.Count)"
+    Set-RememberedRegisters $source $rowSet.Kind @() @("$($rowSet.Register).$($rowSet.Dimension)")
+}
+
+# Набор документа переносится целиком: по одной записи выбрать нельзя, но отличия видны.
+Invoke-Test 'Recorder set shows differences and is replaced whole' {
+    $done = $false
+    foreach ($register in @(Get-Items (G (G $source 'Метаданные') 'РегистрыСведений'))) {
+        $name = G $register 'Имя'
+        $data = M (M $source 'NewObject' @('Запрос', "ВЫБРАТЬ ПЕРВЫЕ 1 * ИЗ РегистрСведений.$name")) 'Выполнить'
+        if ($null -eq (M (G $data 'Колонки') 'Найти' @('Регистратор'))) { continue }
+        $line = M $data 'Выбрать'
+        if (-not (M $line 'Следующий')) { continue }
+        $recorder = G $line 'Регистратор'
+        $document = ([string](M (M $recorder 'Метаданные') 'ПолноеИмя')).Split('.')[1]
+        $targetRecorder = Get-RefByUuid $target 'Документы' $document (Get-Uuid $source $recorder)
+        # Запрос вместо ПолучитьОбъект: подписки конфигурации могут не работать во внешнем соединении.
+        $exists = M $target 'NewObject' @('Запрос', "ВЫБРАТЬ ПЕРВЫЕ 1 ИСТИНА КАК Найден ИЗ Документ.$document КАК Т ГДЕ Т.Ссылка = &Ссылка")
+        [void](M $exists 'УстановитьПараметр' @('Ссылка', $targetRecorder))
+        if (M (M $exists 'Выполнить') 'Пустой') { continue }
+        $key = $null
+        foreach ($fields in @(@('Регистратор', 'НомерСтроки'), @('Период', 'Регистратор', 'НомерСтроки'))) {
+            try {
+                $structure = M $source 'NewObject' @('Структура')
+                foreach ($field in $fields) { [void](M $structure 'Вставить' @($field, (G $line $field))) }
+                $key = M (G (G $source 'РегистрыСведений') $name) 'СоздатьКлючЗаписи' @(, $structure)
+                if ((Get-Uuid $source (G $key 'Регистратор')) -eq (Get-Uuid $source $recorder)) { break } else { $key = $null }
+            } catch { $key = $null }
+        }
+        if ($null -eq $key) { continue }
+        $selection = New-Selection $source @($key)
+        [void](Invoke-Transfer $source $selection)
+        $set = M (G (G $target 'РегистрыСведений') $name) 'СоздатьНаборЗаписей'
+        [void](M (G (G $set 'Отбор') 'Регистратор') 'Установить' @(, $targetRecorder))
+        [void](M $set 'Прочитать')
+        $expected = M $set 'Количество'
+        if ($expected -eq 0) { continue }
+        [void](M $set 'Удалить' @(($expected - 1)))
+        S (G $set 'ОбменДанными') 'Загрузка' $true
+        [void](M $set 'Записать')
+        $row = (Get-Rows (Invoke-Check $source $selection))[0]
+        $statuses = (Get-RowDiffs $row | ForEach-Object Status) -join ','
+        $transfer = Invoke-Transfer $source $selection
+        [void](M $set 'Прочитать')
+        $actual = M $set 'Количество'
+        Add-Result 'Recorder set shows differences and is replaced whole' ($statuses -eq 'add' -and -not (G $row 'RowsSelectable') -and (G $transfer 'Записано') -and $actual -eq $expected) "register=$name statuses=$statuses text='$(G $row 'RowsText')' expected=$expected actual=$actual err=$(G $transfer 'Ошибка')"
+        $done = $true
+        break
+    }
+    if (-not $done) { Add-Result 'Recorder set shows differences and is replaced whole' $true 'no recorder register with records: skipped' }
+}
+
+# Источники до 1.5.0 поля RowDetails и SelectedRows не присылают: ответ и запись для них прежние.
+Invoke-Test 'Older source gets the previous behaviour' {
+    $serialization = G $source 'WS_СериализацияСервер'
+    $receiverSerialization = G $target 'WS_СериализацияСервер'
+    $types = M $serialization 'ТипыСсылокПереноса'
+    $meta = M (G (G $source 'Метаданные') 'РегистрыСведений') 'Найти' @($rowSet.Register)
+    # Лишняя запись на приёмнике должна исчезнуть: старый источник заменяет набор целиком.
+    $sourceSet = Get-ObjectSet $source $rowSet $rowSet.Ref
+    $saved = M $sourceSet 'Выгрузить'
+    [void](M $sourceSet 'Удалить' @(0))
+    [void](M $sourceSet 'Записать')
+    try {
+        $item = M $serialization 'СоздатьЭлементНабораПоИзмерению' @($rowSet.Ref, $meta, $rowSet.Dimension, $types)
+        $plainItem = @{ Related = $false; Movements = @(); Refs = @(); MovementRefs = @() }
+        foreach ($field in 'Kind', 'Name', 'Type', 'Uuid', 'Presentation', 'Payload') { $plainItem[$field] = [string](G $item $field) }
+        $body = @{ Items = @($plainItem); AllowedMissing = @() } | ConvertTo-Json -Compress -Depth 5
+        $targetUser = M (G $target 'ПользователиИнформационнойБазы') 'НайтиПоИмени' @($User)
+        $targetId = [string](M (G $target 'WS_ОкружениеСервер') 'ПолучитьИдентификатор')
+        $answers = @{}
+        foreach ($operation in 'check', 'apply') {
+            $time = [string](M $target 'XMLСтрока' @(, (M $target 'ТекущаяДатаСеанса')))
+            $signature = [string](M $receiverSerialization 'ПодписьЗапроса' @([string](G $targetUser 'СохраняемоеЗначениеПароля'), $operation, $User, $targetId, $time, $body))
+            $request = @{ ProtocolVersion = 3; User = $User; Source = 'hkt-test'; Target = $targetId; Time = $time; Reason = 'HKT'; Signature = $signature; Body = $body } | ConvertTo-Json -Compress
+            $method = if ($operation -eq 'check') { 'ПроверитьПакет' } else { 'ПрименитьПакет' }
+            $answers[$operation] = [string](M (G $target 'WS_ПриёмникСервер') $method @($request))
+        }
+        $actual = Get-TargetSetCount $rowSet
+    } finally {
+        [void](M $sourceSet 'Загрузить' @(, $saved))
+        [void](M $sourceSet 'Записать')
+        [void](Invoke-Transfer $source $rowSelection '' $null $false $true (New-Selection $source @($rowKey)))
+        Set-RememberedRegisters $source $rowSet.Kind @() @("$($rowSet.Register).$($rowSet.Dimension)")
+    }
+    $check = $answers['check'] | ConvertFrom-Json
+    $apply = $answers['apply'] | ConvertFrom-Json
+    Add-Result 'Older source gets the previous behaviour' ($check.Ok -and -not ($check.Items[0].PSObject.Properties.Name -contains 'Rows') -and $apply.Ok -and $actual -eq ($rowSet.Count - 1)) "check=$($check.Ok) action=$($check.Items[0].Action) apply=$($apply.Ok) $($apply.Error) target=$actual/$($rowSet.Count)"
 }
 
 # Источник отправляет RememberRegisters только рабочей базе, а тестовые базы — копии.
@@ -686,7 +880,9 @@ Invoke-Test 'Target keeps RememberRegisters' {
     Add-Result 'Target keeps RememberRegisters' ((G $answer 'Ok') -and $stored -contains $choice -and $cleared.Count -eq 0) "ok=$(G $answer 'Ok') code=$(G $answer 'Code') stored=$($stored -join ',')"
 }
 
+$section = 'setup'
 Invoke-Test 'Same base is blocked' {
+    if ($null -eq $linked) { $script:linked = New-LinkedCatalogItems $source }
     [void](M (G $source 'WS_ОкружениеСервер') 'ВключитьПриём')
     $selection = New-Selection $source @($linked.Child)
     $sameUrl = $TargetUrl.Replace($TargetRef, $SourceRef)
@@ -702,6 +898,7 @@ function New-ForgedRequest($v, [string] $signature, [string] $time, [string] $ta
 
 $now = (Get-Date).ToString('yyyy-MM-ddTHH:mm:ss')
 
+$section = 'security'
 Invoke-Test 'Forged signature is rejected' {
     $request = New-ForgedRequest $target 'forged-signature' $now '' $User
     $answer = M (G $target 'WS_СериализацияСервер') 'СообщениеИзJSON' @([string](M (G $target 'WS_ПриёмникСервер') 'ПрименитьПакет' @($request)))

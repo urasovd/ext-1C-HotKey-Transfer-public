@@ -62,7 +62,7 @@
 				<xr:Item xsi:type="xr:MDObjectRef">Role.WS_ОсновнаяРоль</xr:Item>
 			</DefaultRoles>
 			<Vendor>urasovd</Vendor>
-			<Version>1.4.0</Version>
+			<Version>1.5.0</Version>
 			<DefaultLanguage>Language.Русский</DefaultLanguage>
 			<BriefInformation>
 				<v8:item>
@@ -99,6 +99,7 @@
 			<CommonCommand>ast_ПеренестиОбъект</CommonCommand>
 			<CommonForm>WS_НастройкаОбмена</CommonForm>
 			<CommonForm>WS_НастройкиПереноса</CommonForm>
+			<CommonForm>WS_ЗаписиРегистра</CommonForm>
 		</ChildObjects>
 	</Configuration>
 </MetaDataObject>
