@@ -586,6 +586,20 @@ Invoke-Test 'Posted document restores movements' {
     Add-Result 'No false differences after transfer' ((G $repeat[0] 'Action') -eq 'unchanged') "action=$(G $repeat[0] 'Action') changes=$(G $repeat[0] 'Changes')"
 }
 
+Invoke-Test 'Comparison can show equal rows' {
+    # Документ после переноса совпадает, поэтому все его строки должны быть показаны как совпавшие.
+    $found = Find-DocumentWithMovements $source
+    $result = M (G $source 'WS_ТранспортСервер') 'Сравнить' @($found.Ref, $TargetUrl)
+    $wrong = 0; $rows = 0; $register = 0
+    foreach ($table in @(Get-Items (G $result 'Таблицы'))) {
+        $equal = [int](G $table 'Совпадает')
+        $shown = [int](M (G (M (G $source 'WS_СравнениеСервер') 'СовпавшееТаблицы' @(, $table)) 'Совпавшие') 'Количество')
+        if ($shown -ne [Math]::Min(300, $equal)) { $wrong++ }
+        if ([string](G $table 'ИмяМетаданных') -like "*$($found.Register)") { $register = $equal }
+        $rows += $shown
+    }
+    Add-Result 'Comparison can show equal rows' ($wrong -eq 0 -and $rows -gt 0 -and $register -eq $found.Count) "doc=$($found.Document) rows=$rows movements=$register/$($found.Count) wrong=$wrong err=$(G $result 'Ошибка')"
+}
 Invoke-Test 'Transfer is recorded in the event log' {
     $events = M $target 'NewObject' @('ТаблицаЗначений')
     $filter = M $target 'NewObject' @('Структура')
