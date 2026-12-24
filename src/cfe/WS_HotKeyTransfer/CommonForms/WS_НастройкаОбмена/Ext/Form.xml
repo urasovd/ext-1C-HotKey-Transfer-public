@@ -27,6 +27,11 @@
 				<CommandName>Form.Command.ЗаписиРегистров</CommandName>
 				<ExtendedTooltip name="ЗаписиРегистровРасширеннаяПодсказка" id="89"/>
 			</Button>
+			<Button name="НайтиСвязанные" id="110">
+				<Type>CommandBarButton</Type>
+				<CommandName>Form.Command.НайтиСвязанные</CommandName>
+				<ExtendedTooltip name="НайтиСвязанныеРасширеннаяПодсказка" id="111"/>
+			</Button>
 			<Button name="ОткрытьОбъект" id="5">
 				<Type>CommandBarButton</Type>
 				<CommandName>Form.Command.ОткрытьОбъект</CommandName>
@@ -120,7 +125,20 @@
 			<CommandBarLocation>None</CommandBarLocation>
 			<SearchStringLocation>None</SearchStringLocation>
 			<Height>8</Height>
-			<ContextMenu name="ТаблицаСтрокКонтекстноеМеню" id="25"/>
+			<ContextMenu name="ТаблицаСтрокКонтекстноеМеню" id="25">
+				<ChildItems>
+					<Button name="ТаблицаСтрокНайтиСвязанные" id="112">
+						<Type>CommandBarButton</Type>
+						<CommandName>Form.Command.НайтиСвязанные</CommandName>
+						<ExtendedTooltip name="ТаблицаСтрокНайтиСвязанныеРасширеннаяПодсказка" id="113"/>
+					</Button>
+					<Button name="ТаблицаСтрокОткрытьОбъект" id="114">
+						<Type>CommandBarButton</Type>
+						<CommandName>Form.Command.ОткрытьОбъект</CommandName>
+						<ExtendedTooltip name="ТаблицаСтрокОткрытьОбъектРасширеннаяПодсказка" id="115"/>
+					</Button>
+				</ChildItems>
+			</ContextMenu>
 			<AutoCommandBar name="ТаблицаСтрокКоманднаяПанель" id="26"/>
 			<ExtendedTooltip name="ТаблицаСтрокРасширеннаяПодсказка" id="27"/>
 			<SearchStringAddition name="ТаблицаСтрокСтрокаПоиска" id="28">
@@ -710,6 +728,22 @@
 				</v8:item>
 			</ToolTip>
 			<Action>ЗаписиРегистровОбработка</Action>
+		</Command>
+		<Command name="НайтиСвязанные" id="116">
+			<Title>
+				<v8:item>
+					<v8:lang>ru</v8:lang>
+					<v8:content>Найти связанные</v8:content>
+				</v8:item>
+			</Title>
+			<ToolTip>
+				<v8:item>
+					<v8:lang>ru</v8:lang>
+					<v8:content>Найти объекты, которые ссылаются на выделенные строки или указаны в них, и добавить нужные к переносу</v8:content>
+				</v8:item>
+			</ToolTip>
+			<Action>НайтиСвязанныеОбработка</Action>
+			<Shortcut>F7</Shortcut>
 		</Command>
 		<Command name="ОткрытьОбъект" id="85">
 			<Title>

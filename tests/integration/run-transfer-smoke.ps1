@@ -388,6 +388,18 @@ Invoke-Test 'Full list is shown before transfer' {
     Add-Result 'Row opens its object' ($sameObject -and $null -eq $absent) "same=$sameObject absentIsEmpty=$($null -eq $absent)"
 }
 
+Invoke-Test 'Related objects are found both ways' {
+    $related = G $source 'WS_СвязанныеОбъектыСервер'
+    $parents = New-Selection $source @($linked.Parent)
+    $table = "Справочник.$($linked.Catalog)"
+    $description = Get-Items (M $related 'ТаблицыПоиска' @(, $parents)) | Where-Object { (G $_ 'Таблица') -eq $table } | Select-Object -First 1
+    $found = @(Get-Items (G (M $related 'НайтиВТаблице' @($description, $parents, 20, [datetime]'0100-01-01')) 'Объекты'))
+    $childKey = Get-Uuid $source $linked.Child
+    $back = @($found | Where-Object { (Get-Uuid $source (G $_ 'Ссылка')) -eq $childKey })
+    $own = @(Get-Items (M $related 'УказанныеВОбъекте' @(, $linked.Child)) | Where-Object { [string](G $_ 'Ключ') -eq $parentKey })
+    Add-Result 'Related objects are found both ways' ($back.Count -eq 1 -and (G $back[0] 'Где') -and $own.Count -eq 1) "found=$($found.Count) own=$($own.Count)"
+}
+
 Invoke-Test 'Only checked objects are written' {
     $selection = New-Selection $source @($linked.Child)
     $unchecked = New-Selection $source @($parentKey)
